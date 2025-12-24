@@ -1,38 +1,48 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import {
+  scenarios,
+  questions,
+  attempts,
+  type Scenario,
+  type Question,
+  type Attempt,
+  type InsertAttempt,
+} from "@shared/schema";
+import { eq } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getScenarios(): Promise<Scenario[]>;
+  getScenario(id: number): Promise<(Scenario & { questions: Question[] }) | undefined>;
+  getQuestion(id: number): Promise<Question | undefined>;
+  createAttempt(attempt: InsertAttempt): Promise<Attempt>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getScenarios(): Promise<Scenario[]> {
+    return await db.select().from(scenarios);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getScenario(id: number): Promise<(Scenario & { questions: Question[] }) | undefined> {
+    const [scenario] = await db.select().from(scenarios).where(eq(scenarios.id, id));
+    if (!scenario) return undefined;
+
+    const scenarioQuestions = await db
+      .select()
+      .from(questions)
+      .where(eq(questions.scenarioId, id));
+
+    return { ...scenario, questions: scenarioQuestions };
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async getQuestion(id: number): Promise<Question | undefined> {
+    const [question] = await db.select().from(questions).where(eq(questions.id, id));
+    return question;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createAttempt(attempt: InsertAttempt): Promise<Attempt> {
+    const [newAttempt] = await db.insert(attempts).values(attempt).returning();
+    return newAttempt;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
